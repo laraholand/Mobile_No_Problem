@@ -1,28 +1,24 @@
-name: build-sqls-arm64
+name: build-sqls-alpine-arm64
 on: workflow_dispatch
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
         with:
           repository: sqls-server/sqls
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version: stable
-
-      - name: Install cross compiler
-        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
-
-      - name: Build
+      - name: Build in Alpine
         run: |
-          CGO_ENABLED=1 GOOS=linux GOARCH=arm64 \
-          CC=aarch64-linux-gnu-gcc \
-          go build -ldflags="-s -w" -o sqls-linux-arm64 .
+          docker run --rm -v "$PWD":/src -w /src golang:alpine sh -c '
+            apk add --no-cache gcc musl-dev &&
+            CGO_ENABLED=1 go build \
+              -ldflags="-s -w -linkmode external -extldflags -static" \
+              -o sqls-alpine-arm64 .
+          '
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sqls-linux-arm64
-          path: sqls-linux-arm64
+          name: sqls-alpine-arm64
+          path: sqls-alpine-arm64
