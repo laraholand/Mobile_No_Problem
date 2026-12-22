@@ -1,0 +1,61 @@
+name: build-dart-sdk-alpine-arm64
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "stable / beta / dev"
+        default: "stable"
+      version:
+        description: "latest বা নির্দিষ্ট ভার্সন (যেমন 3.6.0)"
+        default: "latest"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y patchelf unzip wget
+
+      - name: Download official arm64 SDK
+        run: |
+          URL="https://storage.googleapis.com/dart-archive/channels/${{ inputs.channel }}/release/${{ inputs.version }}/sdk/dartsdk-linux-arm64-release.zip"
+          wget -q "$URL" -O sdk.zip
+          unzip -q sdk.zip
+
+      - name: Bundle glibc and patch binaries
+        run: |
+          set -e
+          SDK="$PWD/dart-sdk"
+          LIB="$SDK/glibc"
+          TARGET=/opt/dart-sdk/glibc
+          mkdir -p "$LIB"
+
+          for f in $(find "$SDK/bin" -type f); do
+            if patchelf --print-interpreter "$f" >/dev/null 2>&1; then
+              echo "Patching $f"
+              ldd "$f" | awk '/=> \//{print $3}' | while read -r l; do
+                cp -nL "$l" "$LIB/"
+              done
+              INTERP=$(patchelf --print-interpreter "$f")
+              cp -nL "$INTERP" "$LIB/"
+              patchelf --set-interpreter "$TARGET/$(basename "$INTERP")" \
+                       --force-rpath --set-rpath "$TARGET" "$f"
+            fi
+          done
+
+          ls -l "$LIB"
+
+      - name: Test inside Alpine arm64
+        run: |
+          docker run --rm -v "$PWD/dart-sdk":/opt/dart-sdk alpine:latest sh -c '
+            /opt/dart-sdk/bin/dart --version &&
+            /opt/dart-sdk/bin/dart language-server --help | head -n 5
+          '
+
+      - name: Package
+        run: tar -czf dart-sdk-alpine-arm64.tar.gz dart-sdk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dart-sdk-alpine-arm64
+          path: dart-sdk-alpine-arm64.tar.gz
